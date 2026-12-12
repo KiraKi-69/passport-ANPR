@@ -6,3 +6,5 @@ gunicorn==22.0.0
 label-studio-ml @ git+https://github.com/HumanSignal/label-studio-ml-backend.git
 ultralytics==8.4.200
 torchmetrics<1.8.0
+boto3==1.44.23
+botocore==1.44.23
