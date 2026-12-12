@@ -36,6 +36,8 @@ spec:
         envFrom:
         - configMapRef:
             name: yolo-backend-config
+        - secretRef:
+            name: yolo-backend-env
         env:
         - name: YOLO_MODEL_PATH
         - name: WORKERS

@@ -12,6 +12,16 @@ YOLO_DEVICE       ``0`` for CUDA, ``cpu`` for CPU (default: auto).
 YOLO_CONF         Default confidence threshold (default: 0.25).
 YOLO_IOU          NMS IoU threshold (default: 0.45).
 YOLO_IMGSZ        Inference image size (default: 640).
+S3_ENDPOINT_URL   S3/MinIO endpoint for ``s3://`` URIs (default: AWS endpoint).
+S3_REGION         S3 region (optional).
+S3_CACHE_DIR      Directory where downloaded ``s3://`` objects are cached
+                  (default: /tmp/s3-cache).
+S3_CACHE_MAX_MB   Max size of the S3 cache in megabytes; the oldest, least
+                  recently used objects are evicted beyond it (default: 2048).
+S3_CACHE_TTL      Optional max age of a cached object in seconds; 0 disables
+                  age-based eviction (default: 0).
+S3_VERIFY         Verify TLS certificate for S3 (default: true; set false for
+                  self-signed MinIO).
 """
 
 from __future__ import annotations
@@ -20,6 +30,7 @@ import logging
 import os
 import tempfile
 import threading
+import time
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -41,6 +52,8 @@ _MODEL_CACHE: Dict[str, tuple[int, YOLO]] = {}
 _MODEL_CACHE_LOCK = threading.Lock()
 # Ultralytics keeps a predictor on the model instance, so serialize concurrent calls.
 _INFERENCE_LOCK = threading.Lock()
+# S3 cache eviction must not race with concurrent downloads.
+_S3_CACHE_LOCK = threading.Lock()
 
 
 def _env_float(name: str, default: float) -> float:
@@ -157,7 +170,13 @@ class YOLOBackend(LabelStudioMLBase):
         model_version = self.get("model_version") or "unknown"
         predictions = []
 
+        logger.info(
+            "Predict: %d task(s) on %s (device=%s, conf=%.2f)",
+            len(tasks), model_version, self._device, self._conf,
+        )
+
         for task in tasks:
+            started = time.perf_counter()
             regions = []
             for control in controls:
                 from_name = control.name
@@ -192,6 +211,7 @@ class YOLOBackend(LabelStudioMLBase):
                     )
                 boxes = results[0].boxes
                 if boxes is None or len(boxes) == 0:
+                    logger.debug("Task %s: '%s' has no detections", task.get("id"), image_key)
                     continue
 
                 xywhn = boxes.xywhn.cpu().tolist()
@@ -220,14 +240,27 @@ class YOLOBackend(LabelStudioMLBase):
                     )
 
             all_scores = [region["score"] for region in regions if "score" in region]
+            avg_score = sum(all_scores) / max(len(all_scores), 1)
             predictions.append(
                 {
                     "result": regions,
-                    "score": sum(all_scores) / max(len(all_scores), 1),
+                    "score": avg_score,
                     "model_version": model_version,
                 }
             )
+            # Одна короткая строка на задачу: что примерно получили/отдали.
+            labels = sorted({r["value"]["rectanglelabels"][0] for r in regions})
+            logger.info(
+                "Task %s: %d region(s) %s avg=%.2f in %.0f ms",
+                task.get("id"), len(regions), labels, avg_score,
+                (time.perf_counter() - started) * 1000,
+            )
 
+        total_regions = sum(len(p["result"]) for p in predictions)
+        logger.info(
+            "Predict done: %d task(s), %d region(s) total",
+            len(predictions), total_regions,
+        )
         return ModelResponse(predictions=predictions)
 
     def fit(self, event, data, **kwargs):
@@ -281,12 +314,136 @@ class YOLOBackend(LabelStudioMLBase):
         r.raise_for_status()
         return r.json()["access"]
 
+    def _s3_prune_cache(self, cache_dir: Path) -> None:
+        """Удаляет старые объекты из S3-кэша, чтобы он не рос бесконечно.
+
+        Срабатывает по двум правилам (оба опциональны):
+        * ``S3_CACHE_TTL``   — объекты старше N секунд удаляются (0 = выкл);
+        * ``S3_CACHE_MAX_MB`` — если суммарный размер больше лимита, удаляются
+          самые давно использованные файлы (LRU по mtime), пока не влезем.
+        """
+        max_mb = _env_float("S3_CACHE_MAX_MB", 2048)
+        ttl = _env_float("S3_CACHE_TTL", 0)
+        if max_mb <= 0 and ttl <= 0:
+            return
+
+        with _S3_CACHE_LOCK:
+            now = time.time()
+            entries = []  # (mtime, size, path)
+            total = 0
+            for path in cache_dir.rglob("*"):
+                if not path.is_file() or path.name.endswith(".part"):
+                    continue
+                try:
+                    stat = path.stat()
+                except OSError:
+                    continue
+                entries.append((stat.st_mtime, stat.st_size, path))
+                total += stat.st_size
+
+            # 1. По возрасту.
+            if ttl > 0:
+                for mtime, size, path in entries:
+                    if now - mtime > ttl:
+                        self._s3_unlink(path)
+                        total -= size
+                entries = [e for e in entries if e[2].exists()]
+
+            # 2. По размеру — выкидываем самые старые (LRU), пока не влезем.
+            limit = max_mb * 1024 * 1024
+            if limit > 0 and total > limit:
+                for mtime, size, path in sorted(entries):
+                    if total <= limit:
+                        break
+                    self._s3_unlink(path)
+                    total -= size
+                logger.info("S3 cache pruned to %.1f MiB (limit %.0f MiB)", total / 1048576, max_mb)
+
+    @staticmethod
+    def _s3_unlink(path: Path) -> None:
+        try:
+            path.unlink()
+            logger.debug("S3 cache evicted: %s", path)
+        except OSError as exc:
+            logger.warning("Failed to evict %s: %s", path, exc)
+
+    def _fetch_from_s3(self, url: str) -> str:
+        """Скачивает объект ``s3://bucket/key`` в локальный кэш и возвращает путь.
+
+        Использует ``S3_ENDPOINT_URL`` (MinIO/S3), ``S3_REGION`` и ``S3_VERIFY``.
+        Файл кэшируется в ``S3_CACHE_DIR`` (по умолчанию /tmp/s3-cache) по
+        ключу bucket/key, поэтому повторные запросы не бьют по сети.
+        """
+        parsed = urllib.parse.urlparse(url)
+        bucket = parsed.netloc
+        key = parsed.path.lstrip("/")
+        if not bucket or not key:
+            raise ValueError(f"Malformed s3 URL: {url}")
+
+        cache_dir = Path(os.getenv("S3_CACHE_DIR", "/tmp/s3-cache"))
+        # bucket/key → безопасный локальный путь (ключи могут содержать '/')
+        local_path = cache_dir / bucket / key
+        if local_path.is_file():
+            # LRU: трогаем mtime, чтобы свежеиспользованный файл не выселился первым.
+            try:
+                os.utime(local_path, None)
+            except OSError:
+                pass
+            logger.info("S3 cache hit: %s", local_path)
+            self._s3_prune_cache(cache_dir)
+            return str(local_path)
+
+        import boto3
+        from botocore.config import Config
+
+        verify_env = os.getenv("S3_VERIFY", "true").strip().lower()
+        verify = verify_env not in ("0", "false", "no", "off")
+        endpoint = os.getenv("S3_ENDPOINT_URL") or None
+        region = os.getenv("S3_REGION") or None
+
+        logger.info("Downloading s3 object: s3://%s/%s", bucket, key)
+        client = boto3.client(
+            "s3",
+            endpoint_url=endpoint,
+            region_name=region,
+            verify=verify,
+            config=Config(
+                # MinIO обычно требует path-style адресацию.
+                s3={"addressing_style": "path" if endpoint else "auto"},
+                retries={"max_attempts": 3, "mode": "standard"},
+            ),
+        )
+
+        local_path.parent.mkdir(parents=True, exist_ok=True)
+        # Пишем во временный файл и атомарно переименовываем, чтобы параллельные
+        # запросы не увидели недокачанный файл.
+        tmp_fd, tmp_name = tempfile.mkstemp(
+            dir=str(local_path.parent), suffix=".part"
+        )
+        try:
+            with os.fdopen(tmp_fd, "wb") as tmp_file:
+                client.download_fileobj(bucket, key, tmp_file)
+            os.replace(tmp_name, local_path)
+        except Exception:
+            if os.path.exists(tmp_name):
+                os.remove(tmp_name)
+            raise
+
+        logger.info("S3 object cached at %s", local_path)
+        self._s3_prune_cache(cache_dir)
+        return str(local_path)
+
     def get_local_path(self, url: str, *args, **kwargs) -> str:
+        logger.info("Received request with uri %s", url)
         # 1. Если это уже локальный файл
         if os.path.exists(url):
             return url
 
-        # 2. Если пришел старый формат upload (картинка из БД)
+        # 2. Если это объект в S3/MinIO (s3://bucket/key)
+        if url.startswith("s3://"):
+            return self._fetch_from_s3(url)
+        
+        # 3. Если пришел старый формат upload (картинка из БД)
         if "/data/upload/" in url:
             # Берем только имя файла (например, b23aa4d0-64be35af68a47-960x650.jpeg)
             filename = url.split("/data/upload/")[-1].split("/")[-1]
@@ -295,13 +452,21 @@ class YOLOBackend(LabelStudioMLBase):
             
             if os.path.exists(full_path):
                 return full_path
+
+            # А теперь попробуем полный хвостик
+            filename = url.split("/data/upload/")[-1]
+            full_path = os.path.join("/ls-media/upload", filename)
+            
+            if os.path.exists(full_path):
+                return full_path
+            
             # Если не нашли, можно попробовать поискать просто в корне /ls-media
             full_path = os.path.join("/ls-media", filename)
             if os.path.exists(full_path):
                 return full_path
             raise FileNotFoundError(f"File not found on PVC: {full_path}")
 
-        # 3. Если пришел новый формат local-files (с доменом или без)
+        # 4. Если пришел новый формат local-files (с доменом или без)
         elif "/data/local-files/" in url:
             # Извлекаем часть после ?d=
             if "?d=" not in url:
@@ -321,5 +486,5 @@ class YOLOBackend(LabelStudioMLBase):
             else:
                 raise FileNotFoundError(f"File not found on PVC: {full_path}")
 
-        # 4. На всякий случай, если пришел вообще непонятный формат
+        # 5. На всякий случай, если пришел вообще непонятный формат
         raise ValueError(f"Unsupported URL format: {url}")
