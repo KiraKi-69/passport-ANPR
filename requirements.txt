@@ -13,3 +13,5 @@ matplotlib
 pyyaml
 opencv-python
 requests
+openai
+mlflow

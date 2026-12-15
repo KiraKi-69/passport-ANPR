@@ -1,0 +1,16 @@
+# CPU-only сборка (без GPU/CUDA)
+# Ставится из CPU-индекса PyTorch; остальные пакеты — из PyPI.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.14.1+cpu
+torchvision==0.29.1+cpu
+
+ultralytics==8.4.200
+jupyter
+ipykernel
+pandas
+matplotlib
+pyyaml
+opencv-python
+requests
+openai
+mlflow
