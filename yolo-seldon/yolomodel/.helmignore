@@ -1,0 +1,6 @@
+*.tgz
+.DS_Store
+.idea/
+*.swp
+__pycache__/
+.ipynb_checkpoints/

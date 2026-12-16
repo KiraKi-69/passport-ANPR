@@ -1,0 +1,13 @@
+apiVersion: v2
+name: yolomodel
+version: 0.1.0
+description: YOLOv8n passport fields detector for Seldon Core v1 (MLFLOW_SERVER)
+type: application
+app.dognauts:
+  subjectArea: online-services
+  sourceMetafileRepo: https://<git-host>/<org>/metamart.git
+  sourceMetafileBranch: main
+  sourceMetafileName: online_model_inference/meta-online-inference-seldon-v1.yaml
+annotations:
+  app.dognauts/platform-generated: true
+  app.dognauts/subjectArea: online-services

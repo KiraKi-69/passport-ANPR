@@ -1,0 +1,2 @@
+# local seldon-core inside the s2i image
+/microservice/python
