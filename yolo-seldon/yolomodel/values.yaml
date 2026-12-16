@@ -1,0 +1,45 @@
+subjectArea: online-services
+apiVersion: machinelearning.seldon.io/v1alpha2
+protocol: seldon
+transport: rest
+specAnnotations:
+  "proxy.istio.io/config": |
+    proxyMetadata:
+      ISTIO_META_DNS_CAPTURE: "false"
+  "traffic.sidecar.istio.io/excludeOutboundPorts": "9000"
+metadata:
+  labels:
+    components: seldon-core
+    entity: online-model
+predictors:
+  yolomodel:
+    name: yolomodel
+    componentSpec:
+      terminationGracePeriodSeconds: 0
+      containers:
+        model:
+          name: model
+          # Кастомный образ на базе seldonio/mlflowserver с onnxruntime + opencv
+          # (см. docker-inference-example/...-gpn-yolov8n/mlflowserver)
+          image: registry.example.com/test-images/mlflowserver-yolov8n:test03
+          env:
+            - name: GUNICORN_WORKERS
+              value: "2"
+            - name: GUNICORN_THREADS
+              value: "2"
+          liveness:
+            httpGet:
+              path: /health/ping
+              port: http
+              scheme: HTTP
+            initialDelaySeconds: 80
+            periodSeconds: 5
+            successThreshold: 1
+            failureThreshold: 25
+    graph:
+      name: model
+      type: MODEL
+      implementation: MLFLOW_SERVER
+      endpoint:
+        type: rest
+      children: []

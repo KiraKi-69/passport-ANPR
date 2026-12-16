@@ -1,0 +1,615 @@
+apiVersion: {{ .Values.apiVersion }}
+kind: SeldonDeployment
+metadata:
+  name: {{ .Release.Name }}-inference
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "common.helm-labels" . | nindent 4 }}
+  {{- if .Values.metadata }}
+  {{- if .Values.metadata.labels }}
+  {{- range $k, $v := .Values.metadata.labels }}
+    {{ $k }}: {{ $v }}
+  {{- end }}
+  {{- end }}
+  {{- end }}
+  {{- if .Values.metadata }}
+  {{- if .Values.metadata.annotations }}
+  annotations:
+  {{- range $k, $v := .Values.metadata.annotations }}
+    {{ $k }}: {{ $v }}
+  {{- end }}
+  {{- end }}
+  {{- end }}
+spec:
+  {{- if .Values.protocol }}
+  protocol: {{ .Values.protocol }}
+  {{- end }}
+  {{- if .Values.transport }}
+  transport: {{ .Values.transport }}
+  {{- end }}
+  {{- if .Values.serverType }}
+  serverType: {{ .Values.serverType }}
+  {{- end }}
+  {{- if .Values.replicas }}
+  replicas: {{ .Values.replicas }}
+  {{- end }}
+  {{- if .Values.specAnnotations }}
+  annotations:
+    {{- range $k, $v := .Values.specAnnotations }}
+    {{ $k }}: {{ $v | quote }}
+    {{- end }}
+  {{- end }}
+  predictors:
+  {{- range $name, $pred := .Values.predictors }}
+    {{- with $pred }}
+    - name: {{ .name | toString | quote }}
+      {{- if .replicas }}
+      replicas: {{ .replicas }}
+      {{- end }}
+      {{- if .traffic }}
+      traffic: {{ .traffic }}
+      {{- end }}
+      {{- if .annotations }}
+      annotations:
+      {{- range $k, $v := .annotations }}
+        {{ $k }}: {{ $v }}
+      {{- end }}
+      {{- end }}
+      {{- if .engineResources }}
+      engineResources:
+        {{- if .engineResources.requests }}
+        requests:
+          {{- if .engineResources.requests.cpu }}
+          cpu: "{{ .engineResources.requests.cpu }}"
+          {{- end }}
+          {{- if .engineResources.requests.memory }}
+          memory: "{{ .engineResources.requests.memory }}"
+          {{- end }}
+        {{- end }}
+        {{- if .engineResources.limits }}
+        limits:
+          {{- if .engineResources.limits.cpu }}
+          cpu: "{{ .engineResources.limits.cpu }}"
+          {{- end }}
+          {{- if .engineResources.limits.memory }}
+          memory: "{{ .engineResources.limits.memory }}"
+          {{- end }}
+        {{- end }}
+      {{- end }}
+      {{- if .labels }}
+      labels:
+        {{- range $k, $v := .labels }}
+        {{ $k }}: {{ $v }}
+        {{- end }}
+      {{- end }}
+      {{- if .shadow }}
+      shadow: {{ .shadow }}
+      {{- end }}
+      {{- if .ssl }}
+      ssl:
+        certSecretName: {{ .ssl.certSecretName | toString | quote }}
+      {{- end }}
+      {{- if .progressDeadlineSeconds }}
+      progressDeadlineSeconds: {{ .progressDeadlineSeconds }}
+      {{- end }}
+      {{- if .explainer }}
+      explainer:
+        {{- if .explainer.type }}
+        type: {{ .explainer.type }}
+        {{- end }}
+        {{- if .explainer.modelUri }}
+        modelUri: {{ .explainer.modelUri }}
+        {{- end }}
+        {{- if .explainer.serviceAccountName }}
+        serviceAccountName: {{ .explainer.serviceAccountName | toString | quote }}
+        {{- end }}
+        {{- if .explainer.storageInitializerImage }}
+        storageInitializerImage: {{ .explainer.storageInitializerImage }}
+        {{- end }}
+        {{- if .explainer.envSecretRefName }}
+        envSecretRefName: {{ .explainer.envSecretRefName | toString | quote }}
+        {{- end }}
+        {{- if .explainer.initParameters }}
+        initParameters: '{{ .explainer.initParameters }}'
+        {{- end }}
+        {{- if .explainer.replicas }}
+        replicas: {{ .explainer.replicas }}
+        {{- end }}
+        {{- if .explainer.endpoint }}
+        endpoint:
+          type: {{ .explainer.endpoint.type }}
+          {{- if .explainer.endpoint.serviceHost }}
+          serviceHost: {{ .explainer.endpoint.serviceHost }}
+          {{- end }}
+          {{- if .explainer.endpoint.servicePort }}
+          servicePort: {{ .explainer.endpoint.servicePort }}
+          {{- end }}
+          {{- if .explainer.endpoint.httpPort }}
+          httpPort: {{ .explainer.endpoint.httpPort }}
+          {{- end }}
+          {{- if .explainer.endpoint.grpcPort }}
+          grpcPort: {{ .explainer.endpoint.grpcPort }}
+          {{- end }}                
+        {{- end }}
+        {{- if .explainer.config }}
+        config:
+          {{- range $k, $v := .explainer.config }}
+          {{ $k }}: {{ $v }}
+          {{- end }}
+        {{- end }}
+        {{- if .explainer.containerSpec }}
+        containerSpec:
+          {{- "\n" }}{{ include "seldon.container-s" .explainer.containerSpec | indent 8 }}
+        {{- end }}
+      {{- end }}
+      {{- if .svcOrchSpec }}
+      svcOrchSpec:
+        {{- if .svcOrchSpec.resources }}
+        resources:
+          {{- if .svcOrchSpec.resources.requests }}
+          requests:
+            {{- if .svcOrchSpec.resources.requests.cpu }}
+            cpu: "{{ .svcOrchSpec.resources.requests.cpu }}"
+            {{- end }}
+            {{- if .svcOrchSpec.resources.requests.memory }}
+            memory: "{{ .svcOrchSpec.resources.requests.memory }}"
+            {{- end }}
+          {{- end }}
+          {{- if .svcOrchSpec.resources.limits }}
+          limits:
+            {{- if .svcOrchSpec.resources.limits.cpu }}
+            cpu: "{{ .svcOrchSpec.resources.limits.cpu }}"
+            {{- end }}
+            {{- if .svcOrchSpec.resources.limits.memory }}
+            memory: "{{ .svcOrchSpec.resources.limits.memory }}"
+            {{- end }}
+          {{- end }}
+        {{- end }}
+        {{- if .svcOrchSpec.env }}
+        env:
+          {{- range .svcOrchSpec.env }}
+          - name: {{ .name | toString | quote }}
+            {{- if .valueFrom }}
+            valueFrom:
+              secretKeyRef:
+                name: {{ .valueFrom.secretKeyRef.name | toString | quote }}
+                key: {{ .valueFrom.secretKeyRef.key }}
+            {{- else }}
+            value: "{{ .value }}"
+            {{- end }}
+          {{- end }}
+        {{- end }}
+      {{- end }}
+      graph:
+        {{- "\n" }}{{ include "seldon.graph.node" .graph | indent 8 }}
+      {{- if .componentSpec }}
+      componentSpecs:
+        {{- if .componentSpec.hpaSpec }}
+        - hpaSpec:
+            {{- if .componentSpec.hpaSpec.minReplicas }}
+            minReplicas: {{ .componentSpec.hpaSpec.minReplicas }}
+            {{- end }}
+            {{- if .componentSpec.hpaSpec.maxReplicas }}
+            maxReplicas: {{ .componentSpec.hpaSpec.maxReplicas }}
+            {{- end }}
+            {{- if .componentSpec.hpaSpec.metricsv2 }}
+            metricsv2:
+              {{- range .componentSpec.hpaSpec.metricsv2 }}
+              - type: {{ .type }}
+                {{- if .resource }}
+                resource:
+                  name: {{ .resource.name }}
+                  target:
+                    type: {{ .resource.target.type }}
+                    {{- if .resource.target.value }}
+                    value: {{ .resource.target.value }}
+                    {{- end }}
+                    {{- if .resource.target.averageValue }}
+                    averageValue: {{ .resource.target.averageValue }}
+                    {{- end }}
+                    {{- if .resource.target.averageUtilization }}
+                    averageUtilization: {{ .resource.target.averageUtilization }}
+                    {{- end }}
+                {{- end }}
+                {{- if .pods }}
+                pods:
+                  metric:
+                    name: {{ .pods.metric.name }}
+                    {{- if .pods.metric.selector }}
+                    selector:
+                      {{- if .pods.metric.selector.matchLabels }}
+                      matchLabels:
+                        {{- range $k, $v := .pods.metric.selector.matchLabels }}
+                        {{ $k }}: {{ $v }}
+                        {{- end }}
+                      {{- end }}
+                      {{- if .pods.metric.selector.matchExpressions }}
+                      matchExpressions:
+                        {{- range .pods.metric.selector.matchExpressions }}
+                        - key: {{ .key }}
+                          operator: {{ .operator }}
+                          {{- if .values }}
+                          values:
+                            {{- range .values }}
+                            - {{ . }}
+                            {{- end }}
+                          {{- end }}
+                        {{- end }}
+                      {{- end }}
+                    {{- end }}
+                  target:
+                    type: {{ .pods.target.type }}
+                    {{- if .pods.target.averageValue }}
+                    averageValue: {{ .pods.target.averageValue }}
+                    {{- end }}
+                    {{- if .pods.target.value }}
+                    value: {{ .pods.target.value }}
+                    {{- end }}
+                    {{- if .pods.target.averageUtilization }}
+                    averageUtilization: {{ .pods.target.averageUtilization }}
+                    {{- end }}
+                {{- end }}
+                {{- if .object }}
+                object:
+                  describedObject:
+                    apiVersion: {{ .object.describedObject.apiVersion }}
+                    kind: {{ .object.describedObject.kind }}
+                    name: {{ .object.describedObject.name }}
+                  metric:
+                    name: {{ .object.metric.name }}
+                    {{- if .object.metric.selector }}
+                    selector:
+                      {{- if .object.metric.selector.matchLabels }}
+                      matchLabels:
+                        {{- range $k, $v := .object.metric.selector.matchLabels }}
+                        {{ $k }}: {{ $v }}
+                        {{- end }}
+                      {{- end }}
+                      {{- if .object.metric.selector.matchExpressions }}
+                      matchExpressions:
+                        {{- range .object.metric.selector.matchExpressions }}
+                        - key: {{ .key }}
+                          operator: {{ .operator }}
+                          {{- if .values }}
+                          values:
+                            {{- range .values }}
+                            - {{ . }}
+                            {{- end }}
+                          {{- end }}
+                        {{- end }}
+                      {{- end }}
+                    {{- end }}
+                  target:
+                    type: {{ .object.target.type }}
+                    {{- if .object.target.value }}
+                    value: {{ .object.target.value }}
+                    {{- end }}
+                    {{- if .object.target.averageValue }}
+                    averageValue: {{ .object.target.averageValue }}
+                    {{- end }}
+                    {{- if .object.target.averageUtilization }}
+                    averageUtilization: {{ .object.target.averageUtilization }}
+                    {{- end }}
+                {{- end }}
+                {{- if .external }}
+                external:
+                  metric:
+                    name: {{ .external.metric.name }}
+                    {{- if .external.metric.selector }}
+                    selector:
+                      {{- if .external.metric.selector.matchLabels }}
+                      matchLabels:
+                        {{- range $k, $v := .external.metric.selector.matchLabels }}
+                        {{ $k }}: {{ $v }}
+                        {{- end }}
+                      {{- end }}
+                      {{- if .external.metric.selector.matchExpressions }}
+                      matchExpressions:
+                        {{- range .external.metric.selector.matchExpressions }}
+                        - key: {{ .key }}
+                          operator: {{ .operator }}
+                          {{- if .values }}
+                          values:
+                            {{- range .values }}
+                            - {{ . }}
+                            {{- end }}
+                          {{- end }}
+                        {{- end }}
+                      {{- end }}
+                    {{- end }}
+                  target:
+                    type: {{ .external.target.type }}
+                    {{- if .external.target.value }}
+                    value: {{ .external.target.value }}
+                    {{- end }}
+                    {{- if .external.target.averageValue }}
+                    averageValue: {{ .external.target.averageValue }}
+                    {{- end }}
+                    {{- if .external.target.averageUtilization }}
+                    averageUtilization: {{ .external.target.averageUtilization }}
+                    {{- end }}
+                {{- end }}
+              {{- end }}
+            {{- end }}
+            {{- if .componentSpec.hpaSpec.metrics }}
+            metrics:
+              {{- range .componentSpec.hpaSpec.metrics }}
+              - type: {{ .type }}
+                {{- if .resource }}
+                resource:
+                  name: {{ .resource.name }}
+                  targetAverageUtilization: {{ .resource.targetAverageUtilization }}
+                  {{- if .resource.targetAverageValue }}
+                  targetAverageValue: {{ .resource.targetAverageValue }}
+                  {{- end }}
+                {{- end }}
+                {{- if .pods }}
+                pods:
+                  metricName: {{ .pods.metricName }}
+                  targetAverageValue: {{ .pods.targetAverageValue }}
+                  {{- if .pods.selector }}
+                  selector:
+                    {{- if .pods.selector.matchLabels }}
+                    matchLabels:
+                      {{- range $k, $v := .pods.selector.matchLabels }}
+                      {{ $k }}: {{ $v }}
+                      {{- end }}
+                    {{- end }}
+                    {{- if .pods.selector.matchExpressions }}
+                    matchExpressions:
+                      {{- range .pods.selector.matchExpressions }}
+                      - key: {{ .key }}
+                        operator: {{ .operator }}
+                        {{- if .values }}
+                        values:
+                          {{- range .values }}
+                          - {{ . }}
+                          {{- end }}
+                        {{- end }}
+                      {{- end }}
+                    {{- end }}
+                  {{- end }}
+                {{- end }}
+                {{- if .object }}
+                object:
+                  target:
+                    apiVersion: {{ .object.target.apiVersion }}
+                    kind: {{ .object.target.kind }}
+                    name: {{ .object.target.name }}
+                  metricName: {{ .object.metricName }}
+                  {{- if .object.targetValue }}
+                  targetValue: {{ .object.targetValue }}
+                  {{- end }}
+                  {{- if .object.averageValue }}
+                  averageValue: {{ .object.averageValue }}
+                  {{- end }}
+                  {{- if .object.selector }}
+                  selector:
+                    {{- if .object.selector.matchLabels }}
+                    matchLabels:
+                      {{- range $k, $v := .object.selector.matchLabels }}
+                      {{ $k }}: {{ $v }}
+                      {{- end }}
+                    {{- end }}
+                    {{- if .object.selector.matchExpressions }}
+                    matchExpressions:
+                      {{- range .object.selector.matchExpressions }}
+                      - key: {{ .key }}
+                        operator: {{ .operator }}
+                        {{- if .values }}
+                        values:
+                          {{- range .values }}
+                          - {{ . }}
+                          {{- end }}
+                        {{- end }}
+                      {{- end }}
+                    {{- end }}
+                  {{- end }}
+                {{- end }}
+                {{- if .external }}
+                external:
+                  metricName: {{ .external.metricName }}
+                  {{- if .external.metricSelector }}
+                  metricSelector:
+                    {{- if .external.metricSelector.matchLabels }}
+                    matchLabels:
+                      {{- range $k, $v := .external.metricSelector.matchLabels }}
+                      {{ $k }}: {{ $v }}
+                      {{- end }}
+                    {{- end }}
+                    {{- if .external.metricSelector.matchExpressions }}
+                    matchExpressions:
+                      {{- range .external.metricSelector.matchExpressions }}
+                      - key: {{ .key }}
+                        operator: {{ .operator }}
+                        {{- if .values }}
+                        values:
+                          {{- range .values }}
+                          - {{ . }}
+                          {{- end }}
+                        {{- end }}
+                      {{- end }}
+                    {{- end }}
+                  {{- end }}
+                  {{- if .external.targetValue }}
+                  targetValue: {{ .external.targetValue }}
+                  {{- end }}
+                  {{- if .external.targetAverageValue }}
+                  targetAverageValue: {{ .external.targetAverageValue }}
+                  {{- end }}
+                {{- end }}
+              {{- end }}
+            {{- end }}
+        {{- end }}
+        - spec:
+            {{- if .componentSpec.serviceAccountName }}
+            serviceAccountName: {{ .componentSpec.serviceAccountName | toString | quote }}
+            {{- end }}
+            {{- if hasKey .componentSpec "terminationGracePeriodSeconds" }}
+            terminationGracePeriodSeconds: {{ .componentSpec.terminationGracePeriodSeconds }}
+            {{- end }}
+            {{- if .componentSpec.kedaSpec }}
+            kedaSpec:
+              {{- if .componentSpec.kedaSpec.minReplicaCount }}
+              minReplicaCount: {{ .componentSpec.kedaSpec.minReplicaCount }}
+              {{- end }}
+              {{- if .componentSpec.kedaSpec.maxReplicaCount }}
+              maxReplicaCount: {{ .componentSpec.kedaSpec.maxReplicaCount }}
+              {{- end }}
+              {{- if .componentSpec.kedaSpec.cooldownPeriod }}
+              cooldownPeriod: {{ .componentSpec.kedaSpec.cooldownPeriod }}
+              {{- end }}
+              {{- if .componentSpec.kedaSpec.pollingInterval }}
+              pollingInterval: {{ .componentSpec.kedaSpec.pollingInterval }}
+              {{- end }}
+              {{- if .componentSpec.kedaSpec.triggers }}
+              triggers:
+                {{- range .componentSpec.kedaSpec.triggers }}
+                - type: {{ .type }}
+                  {{- if .name }}
+                  name: {{ .name }}
+                  {{- end }}
+                  {{- if .useCachedMetrics }}
+                  useCachedMetrics: {{ .useCachedMetrics }}
+                  {{- end }}
+                  {{- if .metricType }}
+                  metricType: {{ .metricType }}
+                  {{- end }}
+                  {{- if .metadata }}
+                  metadata:
+                    {{- range $k, $v := .metadata }}
+                    {{ $k }}: {{ $v }}
+                    {{- end }}
+                  {{- end }}
+                  {{- if .authenticationRef }}
+                  authenticationRef:
+                    name: {{ .authenticationRef.name }}
+                    {{- if .authenticationRef.kind }}
+                    kind: {{ .authenticationRef.kind }}
+                    {{- end }}
+                  {{- end }}
+                {{- end }}
+              {{- end }}
+              {{- if .componentSpec.kedaSpec.advanced }}
+              advanced:
+                {{- if .componentSpec.kedaSpec.advanced.restoreToOriginalReplicaCount }}
+                restoreToOriginalReplicaCount: {{ .componentSpec.kedaSpec.advanced.restoreToOriginalReplicaCount }}
+                {{- end }}
+                {{- if .componentSpec.kedaSpec.advanced.horizontalPodAutoscalerConfig }}
+                horizontalPodAutoscalerConfig:
+                  {{- if .componentSpec.kedaSpec.advanced.horizontalPodAutoscalerConfig.name }}
+                  name: {{ .componentSpec.kedaSpec.advanced.horizontalPodAutoscalerConfig.name }}
+                  {{- end }}
+                  {{- if .componentSpec.kedaSpec.advanced.horizontalPodAutoscalerConfig.behavior }}
+                  behavior:
+                    {{- if .componentSpec.kedaSpec.advanced.horizontalPodAutoscalerConfig.behavior.scaleUp }}
+                    scaleUp:
+                      {{- if .componentSpec.kedaSpec.advanced.horizontalPodAutoscalerConfig.behavior.scaleUp.stabilizationWindowSeconds }}
+                      stabilizationWindowSeconds: {{ .componentSpec.kedaSpec.advanced.horizontalPodAutoscalerConfig.behavior.scaleUp.stabilizationWindowSeconds }}
+                      {{- end }}
+                      {{- if .componentSpec.kedaSpec.advanced.horizontalPodAutoscalerConfig.behavior.scaleUp.selectPolicy }}
+                      selectPolicy: {{ .componentSpec.kedaSpec.advanced.horizontalPodAutoscalerConfig.behavior.scaleUp.selectPolicy }}
+                      {{- end }}
+                      {{- if .componentSpec.kedaSpec.advanced.horizontalPodAutoscalerConfig.behavior.scaleUp.tolerance }}
+                      tolerance: {{ .componentSpec.kedaSpec.advanced.horizontalPodAutoscalerConfig.behavior.scaleUp.tolerance }}
+                      {{- end }}
+                      {{- if .componentSpec.kedaSpec.advanced.horizontalPodAutoscalerConfig.behavior.scaleUp.policies }}
+                      policies:
+                        {{- range .componentSpec.kedaSpec.advanced.horizontalPodAutoscalerConfig.behavior.scaleUp.policies }}
+                        - type: {{ .type }}
+                          value: {{ .value }}
+                          periodSeconds: {{ .periodSeconds }}
+                        {{- end }}
+                      {{- end }}
+                    {{- end }}
+                    {{- if .componentSpec.kedaSpec.advanced.horizontalPodAutoscalerConfig.behavior.scaleDown }}
+                    scaleDown:
+                      {{- if .componentSpec.kedaSpec.advanced.horizontalPodAutoscalerConfig.behavior.scaleDown.stabilizationWindowSeconds }}
+                      stabilizationWindowSeconds: {{ .componentSpec.kedaSpec.advanced.horizontalPodAutoscalerConfig.behavior.scaleDown.stabilizationWindowSeconds }}
+                      {{- end }}
+                      {{- if .componentSpec.kedaSpec.advanced.horizontalPodAutoscalerConfig.behavior.scaleDown.selectPolicy }}
+                      selectPolicy: {{ .componentSpec.kedaSpec.advanced.horizontalPodAutoscalerConfig.behavior.scaleDown.selectPolicy }}
+                      {{- end }}
+                      {{- if .componentSpec.kedaSpec.advanced.horizontalPodAutoscalerConfig.behavior.scaleDown.tolerance }}
+                      tolerance: {{ .componentSpec.kedaSpec.advanced.horizontalPodAutoscalerConfig.behavior.scaleDown.tolerance }}
+                      {{- end }}
+                      {{- if .componentSpec.kedaSpec.advanced.horizontalPodAutoscalerConfig.behavior.scaleDown.policies }}
+                      policies:
+                        {{- range .componentSpec.kedaSpec.advanced.horizontalPodAutoscalerConfig.behavior.scaleDown.policies }}
+                        - type: {{ .type }}
+                          value: {{ .value }}
+                          periodSeconds: {{ .periodSeconds }}
+                        {{- end }}
+                      {{- end }}
+                    {{- end }}
+                  {{- end }}
+                {{- end }}
+                {{- if .componentSpec.kedaSpec.advanced.scalingModifiers }}
+                scalingModifiers:
+                  {{- if .componentSpec.kedaSpec.advanced.scalingModifiers.formula }}
+                  formula: {{ .componentSpec.kedaSpec.advanced.scalingModifiers.formula }}
+                  {{- end }}
+                  {{- if .componentSpec.kedaSpec.advanced.scalingModifiers.target }}
+                  target: {{ .componentSpec.kedaSpec.advanced.scalingModifiers.target }}
+                  {{- end }}
+                  {{- if .componentSpec.kedaSpec.advanced.scalingModifiers.activationTarget }}
+                  activationTarget: {{ .componentSpec.kedaSpec.advanced.scalingModifiers.activationTarget }}
+                  {{- end }}
+                  {{- if .componentSpec.kedaSpec.advanced.scalingModifiers.metricType }}
+                  metricType: {{ .componentSpec.kedaSpec.advanced.scalingModifiers.metricType }}
+                  {{- end }}
+                {{- end }}
+              {{- end }}
+            {{- end }}
+            {{- if .componentSpec.pdbSpec }}
+            pdbSpec:
+              {{- if .componentSpec.pdbSpec.minAvailable }}
+              minAvailable: {{ .componentSpec.pdbSpec.minAvailable }}
+              {{- end }}
+              {{- if .componentSpec.pdbSpec.maxUnavailable }}
+              maxUnavailable: {{ .componentSpec.pdbSpec.maxUnavailable }}
+              {{- end }}
+            {{- end }}
+            {{- if .componentSpec.containers }}
+            containers:
+              {{- range $name, $cn := .componentSpec.containers }}
+              {{- with $cn }}
+              {{- "\n" }}{{ include "seldon.container" . | indent 14 }}
+              {{- end }}
+              {{- end }}
+            {{- end }}
+            {{- if .componentSpec.initContainers }}
+            initContainers:
+              {{- range $name, $icn := .componentSpec.initContainers }}
+              {{- with $icn }}
+              {{- "\n" }}{{ include "seldon.container" . | indent 14 }}
+              {{- end }}
+              {{- end }}
+            {{- end }}
+            securityContext:
+              runAsNonRoot: true
+              seccompProfile:
+                type: RuntimeDefault
+            {{- if .componentSpec.volumes }}
+            volumes:
+              {{- range $name, $vm := .componentSpec.volumes }}
+              {{- with $vm }}
+              - name: {{ .name | toString | quote }}
+                {{- if .emptyDir }}
+                emptyDir:
+                  {{- if .emptyDir.medium }}
+                  medium: {{ .emptyDir.medium }}
+                  {{- end }}
+                  {{- if .emptyDir.sizeLimit }}
+                  sizeLimit: {{ .emptyDir.sizeLimit }}
+                  {{- end }}
+                {{- else if .secret }}
+                secret:
+                  secretName: {{ .secret.secretName | toString | quote }}
+                {{- end }}
+              {{- end }}
+              {{- end }}
+            {{- end }}
+      {{- end }}
+    {{- end }}
+  {{- end }}

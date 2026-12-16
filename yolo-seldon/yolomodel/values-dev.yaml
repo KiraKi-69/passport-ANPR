@@ -1,0 +1,24 @@
+
+namespace: <namespace>
+predictors:
+  yolomodel:
+    name: yolomodel
+    replicas: 1
+    componentSpec:
+      serviceAccountName: default-editor
+      containers:
+        model:
+          name: model
+          resources:
+            requests:
+              cpu: "2"
+              memory: "2Gi"
+            limits:
+              cpu: "2"
+              memory: "2Gi"
+    graph:
+      name: model
+      # S3-путь к MLflow pyfunc-модели YOLOv8n (загружается rclone init-контейнером в /mnt/models)
+      modelUri: s3://<bucket>/mlflow/7/<run-id>/artifacts/pyfunc
+      envSecretRefName: seldon-secret
+      children: []

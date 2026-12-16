@@ -1,0 +1,23 @@
+# S3-артефакты модели (пример содержимого бакета, не для гита)
+artifacts/
+weights/
+
+# Ноутбук обучения и чарт-образец (не относятся к деплою)
+train_yolov8_v2.ipynb
+modelm2/
+
+# Каталог-прототип образа (в репозиторий не входит)
+docker-inference-example/seldon-core-v1-custom-docker-images-default-predict-4-gpn-mlflowserver/
+
+# Тестовые изображения/прочие бинарники
+*.jpg
+*.jpeg
+*.png
+!docs/**/*.png
+
+# Служебное
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.DS_Store
+*.tgz
